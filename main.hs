@@ -2,4 +2,4 @@ module Main where
 
 main :: IO ()
 main = do
-  putStrLn ("test")
+  print (filter (\n -> length (filter (\i -> mod n i == 0) [1 .. floor . sqrt . fromIntegral $ n]) == 1) [0 .. 100])
