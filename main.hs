@@ -1,5 +1,11 @@
 module Main where
 
+fib :: Int -> [Int]
+fib i = reverse $ iterate _fib [1, 0] !! i
+
+_fib :: [Int] -> [Int]
+_fib lst = ((lst !! 0) + (lst !! 1)) : lst
+
 main :: IO ()
 main = do
-  print (filter (\n -> length (filter (\i -> mod n i == 0) [1 .. floor . sqrt . fromIntegral $ n]) == 1) [0 .. 100])
+  print (fib 7)
