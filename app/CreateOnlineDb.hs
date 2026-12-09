@@ -1,4 +1,12 @@
-import Data.ByteString (toFilePath)
+module CreateOnlineDb where
+
+import Codec.Archive.Zip (
+    Archive (zEntries),
+    Entry (eRelativePath),
+    fromEntry,
+    toArchiveOrFail,
+ )
+import Data.ByteString.Lazy as LBS (ByteString, readFile)
 import Distribution.Compat.Internal.TempFile (
     createTempDirectory,
  )
@@ -6,7 +14,7 @@ import System.Directory (getTemporaryDirectory, withCurrentDirectory)
 import System.FilePath (joinPath)
 import System.Process (callProcess)
 
--- check that user has all required tools (npm, npx, and 7z) in their PATH
+-- check that user has all required tools (npm, npx) in their PATH
 
 -- create temp folder
 
@@ -22,17 +30,32 @@ insertHeaders = do
     path <- tempFolderPath
     writeFile (joinPath [path, "wrangler.jsonc"]) "{\"name\": \"midi-server\",\"compatibility_date\": \"2026-12-09\",\"assets\": {\"directory\": \"./midi\",\"html_handling\": \"none\",\"not_found_handling\": \"none\"}}"
 
--- get unzipped files into temporary directory
+-- get unzipped files into memory
 
-addMidi :: String -> IO ()
-addMidi file = do
-    basePath <- tempFolderPath
-    let path = joinPath [basePath, "temp"]
-    callProcess "7z" ["e", "-y", "-bso0", "-bsp0", "-o" ++ path, file]
+getSongs :: FilePath -> IO [(FilePath, LBS.ByteString)]
+getSongs file = do
+    raw <- LBS.readFile file
+    case toArchiveOrFail raw of
+        Left err -> fail ("Invalid zip: " ++ err)
+        Right archive ->
+            pure
+                [ (eRelativePath e, fromEntry e)
+                | e <- zEntries archive
+                , not (null (eRelativePath e))
+                , last (eRelativePath e) /= '/'
+                ]
 
--- discover all files
+-- concat files together
 
--- chunk files together
+concatSongs :: [(FilePath, LBS.ByteString)] -> IO ()
+concatSongs songs = go 0 songs
+  where
+    go idx l [] = (l, idx)
+    go idx l (x : xs)
+        | size > 20000 = (l, idx)
+        | otherwise = go (idx + 1) xs
+      where
+        size = length $ l !! idx
 
 -- insert /midi/<unzipped contents of file.7z arg>
 
