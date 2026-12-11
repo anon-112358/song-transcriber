@@ -6,7 +6,10 @@ import Codec.Archive.Zip (
     fromEntry,
     toArchiveOrFail,
  )
-import Data.ByteString.Lazy as LBS (ByteString, readFile)
+import Control.Monad (when)
+import qualified Data.ByteString.Lazy as LBS (ByteString, length, readFile)
+import Data.Maybe (isNothing)
+import Distribution.Compat.Environment (lookupEnv)
 import Distribution.Compat.Internal.TempFile (
     createTempDirectory,
  )
@@ -14,7 +17,11 @@ import System.Directory (getTemporaryDirectory, withCurrentDirectory)
 import System.FilePath (joinPath)
 import System.Process (callProcess)
 
--- check that user has all required tools (npm, npx) in their PATH
+fileLimit :: Int
+fileLimit = 1024 * 1024 * 24
+
+-- todo: get file size limit from args
+-- todo: check that user has all required tools (npm, npx) in their PATH beforehand
 
 -- create temp folder
 
@@ -47,17 +54,31 @@ getSongs file = do
 
 -- concat files together
 
-concatSongs :: [(FilePath, LBS.ByteString)] -> IO ()
-concatSongs songs = go 0 songs
+concatSongs :: Int -> [(FilePath, LBS.ByteString)] -> [[(FilePath, LBS.ByteString)]]
+concatSongs concatSongs = go 0 []
   where
-    go idx l [] = (l, idx)
-    go idx l (x : xs)
-        | size > 20000 = (l, idx)
-        | otherwise = go (idx + 1) xs
+    go _ l [] = [reverse l | not (null l)]
+    go size l (file@(_, bs) : rest)
+        | null l || size + len <= fromIntegral fileLimit = go (size + len) (file : l) rest
+        | otherwise = reverse l : go 0 [] (file : rest)
       where
-        size = length $ l !! idx
+        len = LBS.length bs
 
 -- insert /midi/<unzipped contents of file.7z arg>
+
+insertFiles :: IO ()
+insertFiles = do
+    path <- tempFolderPath
+    let
+        makeNewFile :: Int -> LBS.ByteString -> [(FilePath, LBS.ByteString)] -> (FilePath, LBS.ByteString)
+        makeNewFile current files i | null files = (joinPath [path, "midi", "batch" ++ show i ++ ".bin"], current)
+        makeNewFile current (x : newFiles) i = makeNewFile newBs newFiles (i + 1)
+          where
+            (_, bytes) = x
+            newBs = (show (length bytes) : bytes) : current
+        makeNewFile _ _ _ = error ""
+
+    return ()
 
 -- npm install -D wrangler into the folder
 
@@ -74,8 +95,10 @@ installWrangler = do
 loginAndDeploy :: IO ()
 loginAndDeploy = do
     path <- tempFolderPath
+    apiToken <- lookupEnv "CLOUDFLARE_API_TOKEN"
     withCurrentDirectory path $ do
-        callProcess "npx" ["wrangler", "login"]
-        callProcess "npx" ["wrangler", "deploy"]
+        when (isNothing apiToken) $
+            callProcess "npx" ["wrangler", "login"]
+        callProcess "npx" ["--no-install", "wrangler", "deploy"]
 
 -- print server URL
