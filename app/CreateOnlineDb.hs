@@ -8,16 +8,14 @@ import Codec.Archive.Zip (
  )
 import Control.Monad (when)
 import Data.ByteString.Builder (Builder, toLazyByteString)
-import qualified Data.ByteString.Builder as B
-import qualified Data.ByteString.Lazy as LBS
-import qualified Data.ByteString.Lazy.Char8 as LBSC
+import Data.ByteString.Builder qualified as B
+import Data.ByteString.Lazy qualified as LBS
+import Data.ByteString.Lazy.Char8 qualified as LBSC
 import Data.Maybe (isNothing)
-import Distribution.Compat.Environment (lookupEnv)
-import Distribution.Compat.Internal.TempFile (
-    createTempDirectory,
- )
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
+import System.Environment (lookupEnv)
 import System.FilePath (dropExtension, joinPath, takeFileName, (</>))
+import System.IO.Temp (createTempDirectory)
 import System.Process (callProcess)
 
 fileLimit :: Int
@@ -25,6 +23,8 @@ fileLimit = 1024 * 1024 * 24
 
 -- todo: get file size limit from args
 -- todo: check that user has all required tools (npm, npx) in their PATH beforehand
+-- todo: use ram folder on linux
+-- todo: check that every time I'm using or creating a folder, all folders above it are created too.
 
 -- create temp folder
 

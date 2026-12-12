@@ -1,8 +1,0 @@
-packages: .
-
-package *
-    split-sections: True
-    optimization: 2
-
-package my-app
-    ghc-options: -optl-s
