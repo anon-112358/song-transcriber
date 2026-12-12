@@ -7,14 +7,17 @@ import Codec.Archive.Zip (
     toArchiveOrFail,
  )
 import Control.Monad (when)
-import qualified Data.ByteString.Lazy as LBS (ByteString, length, readFile)
+import Data.ByteString.Builder (Builder, toLazyByteString)
+import qualified Data.ByteString.Builder as B
+import qualified Data.ByteString.Lazy as LBS
+import qualified Data.ByteString.Lazy.Char8 as LBSC
 import Data.Maybe (isNothing)
 import Distribution.Compat.Environment (lookupEnv)
 import Distribution.Compat.Internal.TempFile (
     createTempDirectory,
  )
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
-import System.FilePath (joinPath)
+import System.FilePath (dropExtension, joinPath, takeFileName, (</>))
 import System.Process (callProcess)
 
 fileLimit :: Int
@@ -35,7 +38,7 @@ tempFolderPath = do
 insertHeaders :: IO ()
 insertHeaders = do
     path <- tempFolderPath
-    writeFile (joinPath [path, "wrangler.jsonc"]) "{\"name\": \"midi-server\",\"compatibility_date\": \"2026-12-09\",\"assets\": {\"directory\": \"./midi\",\"html_handling\": \"none\",\"not_found_handling\": \"none\"}}"
+    Prelude.writeFile (joinPath [path, "wrangler.jsonc"]) "{\"name\": \"midi-server\",\"compatibility_date\": \"2026-12-09\",\"assets\": {\"directory\": \"./midi\",\"html_handling\": \"none\",\"not_found_handling\": \"none\"}}"
 
 -- get unzipped files into memory
 
@@ -54,8 +57,8 @@ getSongs file = do
 
 -- concat files together
 
-concatSongs :: Int -> [(FilePath, LBS.ByteString)] -> [[(FilePath, LBS.ByteString)]]
-concatSongs concatSongs = go 0 []
+concatSongs :: [(FilePath, LBS.ByteString)] -> [[(FilePath, LBS.ByteString)]]
+concatSongs = go 0 []
   where
     go _ l [] = [reverse l | not (null l)]
     go size l (file@(_, bs) : rest)
@@ -66,19 +69,19 @@ concatSongs concatSongs = go 0 []
 
 -- insert /midi/<unzipped contents of file.7z arg>
 
-insertFiles :: IO ()
-insertFiles = do
-    path <- tempFolderPath
-    let
-        makeNewFile :: Int -> LBS.ByteString -> [(FilePath, LBS.ByteString)] -> (FilePath, LBS.ByteString)
-        makeNewFile current files i | null files = (joinPath [path, "midi", "batch" ++ show i ++ ".bin"], current)
-        makeNewFile current (x : newFiles) i = makeNewFile newBs newFiles (i + 1)
-          where
-            (_, bytes) = x
-            newBs = (show (length bytes) : bytes) : current
-        makeNewFile _ _ _ = error ""
-
-    return ()
+insertFiles :: FilePath -> [[(FilePath, LBS.ByteString)]] -> IO ()
+insertFiles path songs = mapM_ (uncurry LBS.writeFile) (makeAllFiles songs)
+  where
+    makeNewFile :: Builder -> [(FilePath, LBS.ByteString)] -> LBS.ByteString
+    makeNewFile current files | null files = toLazyByteString current
+    makeNewFile current (x : newFiles) = makeNewFile newBs newFiles
+      where
+        (p, bytes) = x
+        -- 64 bit header (# of bytes of data), 128 byte song name (use LBS.takeWhile (/= 0) bs to decode), midi file data.
+        newBs = B.int64LE (LBS.length bytes) <> B.lazyByteString (LBS.take 128 (LBSC.pack (takeFileName (dropExtension p)) <> LBS.repeat 0)) <> B.lazyByteString bytes <> current
+    makeNewFile _ _ = error ""
+    makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
+    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> "batch" </> show i </> ".bin", makeNewFile mempty f)) l [0 :: Int ..]
 
 -- npm install -D wrangler into the folder
 
@@ -89,8 +92,7 @@ installWrangler = do
         callProcess "npm" ["init", "-y", "--silent"]
         callProcess "npm" ["install", "-D", "--silent", "--no-audit", "--no-fund", "wrangler"]
 
--- npx wrangler login
--- npx wrangler deploy
+-- npx wrangler login && deploy
 
 loginAndDeploy :: IO ()
 loginAndDeploy = do
