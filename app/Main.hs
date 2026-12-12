@@ -1,5 +1,6 @@
 module Main where
 
+import ArgsParse (parse)
+
 main :: IO ()
-main = do
-    return ()
+main = parse
