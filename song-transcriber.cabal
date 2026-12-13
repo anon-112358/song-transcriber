@@ -53,7 +53,7 @@ flag release
     manual:      True
 
 common shared-settings
-    ghc-options:      -Wall -Wcompat -threaded
+    ghc-options:      -Wall -Wcompat -threaded -Wno-x-partial
 
     if flag(release)
         ghc-options: -O2

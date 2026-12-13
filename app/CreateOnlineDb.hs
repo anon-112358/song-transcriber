@@ -35,9 +35,8 @@ tempFolderPath = do
 
 -- insert wrangler.jsonc
 
-insertHeaders :: IO ()
-insertHeaders = do
-    path <- tempFolderPath
+insertHeaders :: FilePath -> IO ()
+insertHeaders path =
     Prelude.writeFile (joinPath [path, "wrangler.jsonc"]) "{\"name\": \"midi-server\",\"compatibility_date\": \"2026-12-09\",\"assets\": {\"directory\": \"./midi\",\"html_handling\": \"none\",\"not_found_handling\": \"none\"}}"
 
 -- get unzipped files into memory
@@ -104,3 +103,18 @@ loginAndDeploy = do
         callProcess "npx" ["--no-install", "wrangler", "deploy"]
 
 -- print server URL
+
+-- todo finish
+finalPrint :: IO ()
+finalPrint = print "Done!"
+
+-- orchestration
+
+execute :: FilePath -> IO ()
+execute zipPath = do
+    staging <- tempFolderPath
+    songData <- getSongs zipPath
+    insertHeaders staging
+    insertFiles staging (concatSongs songData)
+    installWrangler
+    loginAndDeploy
