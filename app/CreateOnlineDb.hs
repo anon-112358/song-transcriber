@@ -12,11 +12,13 @@ import Data.ByteString.Builder qualified as B
 import Data.ByteString.Lazy qualified as LBS
 import Data.ByteString.Lazy.Char8 qualified as LBSC
 import Data.Maybe (isNothing)
+import GHC.IO.Handle (hSetBuffering)
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
 import System.Directory qualified as Directory
 import System.Environment (lookupEnv)
 import System.FilePath (dropExtension, joinPath, takeFileName, (<.>), (</>))
-import System.IO.Temp (createTempDirectory)
+import System.IO (BufferMode (..), stdout)
+import System.IO.Temp (withTempDirectory)
 import System.Process (callProcess)
 
 fileLimit :: Int
@@ -26,13 +28,6 @@ fileLimit = 1024 * 1024 * 24
 -- todo: check that user has all required tools (npm, npx) in their PATH beforehand
 -- todo: use ram folder on linux
 -- todo: check that every time I'm using or creating a folder, all folders above it are created too.
-
--- create temp folder
-
-tempFolderPath :: IO FilePath
-tempFolderPath = do
-    tmp <- getTemporaryDirectory
-    createTempDirectory tmp "temp-midi-server-install"
 
 -- insert wrangler.jsonc
 
@@ -85,23 +80,22 @@ insertFiles path songs = mapM_ (uncurry LBS.writeFile) (makeAllFiles songs)
 
 -- npm install -D wrangler into the folder
 
-installWrangler :: IO ()
-installWrangler = do
-    path <- tempFolderPath
+installWrangler :: FilePath -> IO ()
+installWrangler path = do
     withCurrentDirectory path $ do
         callProcess "npm" ["init", "-y", "--silent"]
+    withCurrentDirectory path $ do
         callProcess "npm" ["install", "-D", "--silent", "--no-audit", "--no-fund", "wrangler"]
 
 -- npx wrangler login && deploy
 
-loginAndDeploy :: IO ()
-loginAndDeploy = do
-    path <- tempFolderPath
+loginAndDeploy :: FilePath -> IO ()
+loginAndDeploy path = do
     apiToken <- lookupEnv "CLOUDFLARE_API_TOKEN"
     withCurrentDirectory path $ do
         when (isNothing apiToken) $
             callProcess "npx" ["wrangler", "login"]
-        callProcess "npx" ["--no-install", "wrangler", "deploy"]
+        callProcess "npx" ["wrangler", "deploy"]
 
 -- print server URL
 
@@ -113,10 +107,18 @@ finalPrint = print "Done!"
 
 execute :: FilePath -> IO ()
 execute zipPath = do
-    staging <- tempFolderPath
-    insertHeaders staging
-    Directory.createDirectoryIfMissing True (staging </> "midi")
-    songData <- getSongs zipPath
-    insertFiles staging (concatSongs songData)
-    installWrangler
-    loginAndDeploy
+    tmp <- getTemporaryDirectory
+    System.IO.Temp.withTempDirectory tmp "wrangler-midi-server-staging" $ \staging -> do
+        Directory.createDirectoryIfMissing True (staging </> "midi")
+        hSetBuffering System.IO.stdout LineBuffering
+        putStrLn ("Temporary directory being used for staging server: " ++ staging)
+        insertHeaders staging
+        putStrLn "Extracting songs..."
+        songData <- getSongs zipPath
+        putStrLn ("Inserting songs at " ++ (staging </> "midi") ++ "...")
+        insertFiles staging (concatSongs songData)
+        putStrLn "Temporarily installing wrangler..."
+        installWrangler staging
+        putStrLn "Deploying server..."
+        loginAndDeploy staging
+        finalPrint
