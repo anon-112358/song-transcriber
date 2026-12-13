@@ -14,7 +14,7 @@ import Data.ByteString.Lazy.Char8 qualified as LBSC
 import Data.Maybe (isNothing)
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
 import System.Environment (lookupEnv)
-import System.FilePath (dropExtension, joinPath, takeFileName, (</>))
+import System.FilePath (dropExtension, joinPath, takeFileName, (<.>), (</>))
 import System.IO.Temp (createTempDirectory)
 import System.Process (callProcess)
 
@@ -43,7 +43,6 @@ insertHeaders path =
 
 getSongs :: FilePath -> IO [(FilePath, LBS.ByteString)]
 getSongs file = do
-    putStrLn ("DEBUG: Attempting to read -> " ++ file)
     raw <- LBS.readFile file
     case toArchiveOrFail raw of
         Left err -> fail ("Invalid zip: " ++ err)
@@ -81,7 +80,7 @@ insertFiles path songs = mapM_ (uncurry LBS.writeFile) (makeAllFiles songs)
         newBs = B.int64LE (LBS.length bytes) <> B.lazyByteString (LBS.take 128 (LBSC.pack (takeFileName (dropExtension p)) <> LBS.repeat 0)) <> B.lazyByteString bytes <> current
     makeNewFile _ _ = error ""
     makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
-    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> "batch" </> show i </> ".bin", makeNewFile mempty f)) l [0 :: Int ..]
+    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> ("batch" ++ show i <.> ".bin"), makeNewFile mempty f)) l [0 :: Int ..]
 
 -- npm install -D wrangler into the folder
 
