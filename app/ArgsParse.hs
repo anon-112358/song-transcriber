@@ -1,11 +1,11 @@
 module ArgsParse where
 
-import CreateOnlineDb (execute)
+import CreateOnlineDb (uploadServer)
 
 parse :: [String] -> IO ()
 parse args
     | null args || head args == "--help" || head args == "-h" = putStrLn help
-    | head args == "db" && length args > 1 = execute (args !! 1)
+    | head args == "db" && length args == 2 = uploadServer (args !! 1)
     | otherwise = putStrLn "Unknown command or option."
   where
     help =

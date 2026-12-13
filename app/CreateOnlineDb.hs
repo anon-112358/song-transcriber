@@ -70,16 +70,22 @@ concatSongs = go 0 []
 getGroupedFiles :: FilePath -> [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
 getGroupedFiles path = makeAllFiles
   where
-    makeNewFile :: Builder -> [(FilePath, LBS.ByteString)] -> LBS.ByteString
-    makeNewFile current files | null files = toLazyByteString current
-    makeNewFile current (x : newFiles) = makeNewFile newBs newFiles
+    makeNewFile :: Builder -> [(FilePath, LBS.ByteString)] -> Builder -> LBS.ByteString
+    makeNewFile result toDo songNames | null toDo = toLazyByteString (songNames <> result)
+    makeNewFile totalPayload (x : newFiles) totalNames = makeNewFile newBs newFiles newName
       where
         (p, bytes) = x
         -- 64 bit header (# of bytes of data), 128 byte song name (use LBS.takeWhile (/= 0) bs to decode), midi file data.
-        newBs = B.int64LE (LBS.length bytes) <> B.lazyByteString (LBS.take 128 (LBSC.pack (takeFileName (dropExtension p)) <> LBS.repeat 0)) <> B.lazyByteString bytes <> current
-    makeNewFile _ _ = error ""
+        newBs = numBytes <> fileName <> newPayload <> totalPayload
+
+        numBytes = B.int64LE (LBS.length bytes)
+        slashB = B.lazyByteString (LBSC.pack "/")
+        newName = fileName <> slashB <> totalNames
+        fileName = B.lazyByteString (LBS.take 128 (LBSC.pack (takeFileName (dropExtension p)) <> LBS.repeat 0))
+        newPayload = B.lazyByteString bytes
+    makeNewFile _ _ _ = error ""
     makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
-    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> ("batch" ++ show i <.> "bin"), makeNewFile mempty f)) l [0 :: Int ..]
+    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> ("batch" ++ show i <.> "bin"), makeNewFile mempty f mempty)) l [0 :: Int ..]
 
 -- insert /midi/<unzipped contents of file.7z arg>
 
@@ -126,8 +132,8 @@ finalPrint = putStrLn "Done!"
 
 -- orchestration
 
-execute :: FilePath -> IO ()
-execute zipPath = do
+uploadServer :: FilePath -> IO ()
+uploadServer zipPath = do
     tmp <- getTemporaryDirectory
     System.IO.Temp.withTempDirectory tmp "wrangler-midi-server-staging" $ \staging -> do
         Directory.createDirectoryIfMissing True (staging </> "midi")
