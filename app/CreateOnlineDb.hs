@@ -13,6 +13,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.ByteString.Lazy.Char8 qualified as LBSC
 import Data.Maybe (isNothing)
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
+import System.Directory qualified as Directory
 import System.Environment (lookupEnv)
 import System.FilePath (dropExtension, joinPath, takeFileName, (<.>), (</>))
 import System.IO.Temp (createTempDirectory)
@@ -80,7 +81,7 @@ insertFiles path songs = mapM_ (uncurry LBS.writeFile) (makeAllFiles songs)
         newBs = B.int64LE (LBS.length bytes) <> B.lazyByteString (LBS.take 128 (LBSC.pack (takeFileName (dropExtension p)) <> LBS.repeat 0)) <> B.lazyByteString bytes <> current
     makeNewFile _ _ = error ""
     makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
-    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> ("batch" ++ show i <.> ".bin"), makeNewFile mempty f)) l [0 :: Int ..]
+    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> ("batch" ++ show i <.> "bin"), makeNewFile mempty f)) l [0 :: Int ..]
 
 -- npm install -D wrangler into the folder
 
@@ -113,8 +114,9 @@ finalPrint = print "Done!"
 execute :: FilePath -> IO ()
 execute zipPath = do
     staging <- tempFolderPath
-    songData <- getSongs zipPath
     insertHeaders staging
+    Directory.createDirectoryIfMissing True (staging </> "midi")
+    songData <- getSongs zipPath
     insertFiles staging (concatSongs songData)
     installWrangler
     loginAndDeploy
