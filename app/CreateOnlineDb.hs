@@ -43,6 +43,7 @@ insertHeaders path =
 
 getSongs :: FilePath -> IO [(FilePath, LBS.ByteString)]
 getSongs file = do
+    putStrLn ("DEBUG: Attempting to read -> " ++ file)
     raw <- LBS.readFile file
     case toArchiveOrFail raw of
         Left err -> fail ("Invalid zip: " ++ err)
