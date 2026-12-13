@@ -12,6 +12,10 @@ import Data.ByteString.Builder qualified as B
 import Data.ByteString.Lazy qualified as LBS
 import Data.ByteString.Lazy.Char8 qualified as LBSC
 import Data.Maybe (isNothing)
+import Data.Time (DayOfMonth, MonthOfYear, TimeOfDay (todHour, todMin), UTCTime (utctDayTime), Year, timeToTimeOfDay, toGregorian)
+import Data.Time.Clock (getCurrentTime, utctDay)
+import Embeds (indexHtmlA, indexHtmlB, indexHtmlElement, wranglerConfig)
+import GHC.Base (join)
 import GHC.IO.Handle (hSetBuffering)
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
 import System.Directory qualified as Directory
@@ -20,6 +24,7 @@ import System.FilePath (dropExtension, joinPath, takeFileName, (<.>), (</>))
 import System.IO (BufferMode (..), stdout)
 import System.IO.Temp (withTempDirectory)
 import System.Process (callProcess)
+import Text.Printf (printf)
 
 fileLimit :: Int
 fileLimit = 1024 * 1024 * 24
@@ -29,11 +34,11 @@ fileLimit = 1024 * 1024 * 24
 -- todo: use ram folder on linux
 -- todo: check that every time I'm using or creating a folder, all folders above it are created too.
 
--- insert wrangler.jsonc
+-- insert wrangler.jsonc and ensure /midi/ is created
 
-insertHeaders :: FilePath -> IO ()
-insertHeaders path =
-    Prelude.writeFile (joinPath [path, "wrangler.jsonc"]) "{\"name\": \"midi-server\",\"compatibility_date\": \"2026-12-09\",\"assets\": {\"directory\": \"./midi\",\"html_handling\": \"none\",\"not_found_handling\": \"none\"}}"
+setupFolder :: FilePath -> IO ()
+setupFolder path = do
+    Prelude.writeFile (joinPath [path, "wrangler.jsonc"]) wranglerConfig
 
 -- get unzipped files into memory
 
@@ -62,10 +67,8 @@ concatSongs = go 0 []
       where
         len = LBS.length bs
 
--- insert /midi/<unzipped contents of file.7z arg>
-
-insertFiles :: FilePath -> [[(FilePath, LBS.ByteString)]] -> IO ()
-insertFiles path songs = mapM_ (uncurry LBS.writeFile) (makeAllFiles songs)
+getGroupedFiles :: FilePath -> [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
+getGroupedFiles path = makeAllFiles
   where
     makeNewFile :: Builder -> [(FilePath, LBS.ByteString)] -> LBS.ByteString
     makeNewFile current files | null files = toLazyByteString current
@@ -77,6 +80,24 @@ insertFiles path songs = mapM_ (uncurry LBS.writeFile) (makeAllFiles songs)
     makeNewFile _ _ = error ""
     makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
     makeAllFiles l = zipWith (\f i -> (path </> "midi" </> ("batch" ++ show i <.> "bin"), makeNewFile mempty f)) l [0 :: Int ..]
+
+-- insert /midi/<unzipped contents of file.7z arg>
+
+writeFiles :: [(FilePath, LBSC.ByteString)] -> IO ()
+writeFiles = mapM_ (uncurry LBS.writeFile)
+
+-- insert index.html
+
+makeIndex :: FilePath -> [(FilePath, Int)] -> IO ()
+makeIndex path songs = Prelude.writeFile (joinPath [path, "index.html"]) . content =<< getCurrentTime
+  where
+    content t = indexHtmlA ++ elements t ++ indexHtmlB
+    elements t = join $ map (\(p, s) -> indexHtmlElement (takeFileName p) (date t) (show s)) songs
+    date t = major (toGregorian (utctDay t)) ++ " " ++ minor (timeToTimeOfDay (utctDayTime t))
+    minor :: TimeOfDay -> String
+    minor t = printf "%02d:%02d" (todHour t) (todMin t)
+    major :: (Year, MonthOfYear, DayOfMonth) -> String
+    major (y, m, d) = printf "%02d-%02d-%04d" d m y
 
 -- npm install -D wrangler into the folder
 
@@ -101,7 +122,7 @@ loginAndDeploy path = do
 
 -- todo finish
 finalPrint :: IO ()
-finalPrint = print "Done!"
+finalPrint = putStrLn "Done!"
 
 -- orchestration
 
@@ -112,11 +133,13 @@ execute zipPath = do
         Directory.createDirectoryIfMissing True (staging </> "midi")
         hSetBuffering System.IO.stdout LineBuffering
         putStrLn ("Temporary directory being used for staging server: " ++ staging)
-        insertHeaders staging
+        setupFolder staging
         putStrLn "Extracting songs..."
         songData <- getSongs zipPath
         putStrLn ("Inserting songs at " ++ (staging </> "midi") ++ "...")
-        insertFiles staging (concatSongs songData)
+        let groupedFiles = getGroupedFiles staging (concatSongs songData)
+        writeFiles groupedFiles
+        makeIndex staging (map (\(p, b) -> (p, fromIntegral (LBS.length b))) groupedFiles)
         putStrLn "Temporarily installing wrangler..."
         installWrangler staging
         putStrLn "Deploying server..."
