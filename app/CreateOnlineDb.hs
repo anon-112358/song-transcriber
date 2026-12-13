@@ -139,7 +139,7 @@ execute zipPath = do
         putStrLn ("Inserting songs at " ++ (staging </> "midi") ++ "...")
         let groupedFiles = getGroupedFiles staging (concatSongs songData)
         writeFiles groupedFiles
-        makeIndex staging (map (\(p, b) -> (p, fromIntegral (LBS.length b))) groupedFiles)
+        makeIndex (staging </> "midi") (map (\(p, b) -> (p, fromIntegral (LBS.length b))) groupedFiles)
         putStrLn "Temporarily installing wrangler..."
         installWrangler staging
         putStrLn "Deploying server..."
