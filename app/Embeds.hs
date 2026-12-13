@@ -50,6 +50,7 @@ indexHtmlA =
     \  <table>\n\
     \    <tbody>\n"
 
+-- todo basic html sanitization (check if is needed)
 indexHtmlElement :: String -> String -> String -> String
 indexHtmlElement name date size =
     "      <tr><td><a href=\"" ++ name ++ "\">" ++ name ++ "</a></td><td>" ++ date ++ "</td><td class=\"size\">" ++ size ++ "</td></tr>\n"

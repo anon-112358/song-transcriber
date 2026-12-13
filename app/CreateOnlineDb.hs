@@ -27,7 +27,7 @@ import System.Process (callProcess)
 import Text.Printf (printf)
 
 fileLimit :: Int
-fileLimit = 1024 * 1024 * 24
+fileLimit = 1024 * 1024 * 20 -- 5 MiB of headroom
 
 -- todo: get file size limit from args
 -- todo: check that user has all required tools (npm, npx) in their PATH beforehand
