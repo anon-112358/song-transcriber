@@ -17,11 +17,12 @@ import Data.Time (DayOfMonth, MonthOfYear, TimeOfDay (todHour, todMin), UTCTime 
 import Data.Time.Clock (getCurrentTime, utctDay)
 import Embeds (indexHtmlA, indexHtmlB, indexHtmlElement, wranglerConfig)
 import GHC.Base (join)
-import System.Directory (getTemporaryDirectory, withCurrentDirectory)
+import GHC.OldList (sortBy)
+import System.Directory (withCurrentDirectory)
 import System.Directory qualified as Directory
 import System.Environment (lookupEnv)
 import System.FilePath (dropExtension, joinPath, takeFileName, (<.>), (</>))
-import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
+import System.IO.Temp (withSystemTempDirectory)
 import System.Process (callProcess)
 import Text.Printf (printf)
 
@@ -127,7 +128,8 @@ makeIndex :: FilePath -> [(FilePath, Int)] -> IO ()
 makeIndex path songs = Prelude.writeFile (joinPath [path, "index.html"]) . content =<< getCurrentTime
   where
     content t = indexHtmlA ++ elements t ++ indexHtmlB
-    elements t = join $ map (\(p, s) -> indexHtmlElement (takeFileName p) (date t) (show s)) songs
+    songsOrdered = sortBy (\(a, _) (b, _) -> compare a b) songs
+    elements t = join $ map (\(p, s) -> indexHtmlElement (takeFileName p) (date t) (show s)) songsOrdered
     date t = major (toGregorian (utctDay t)) ++ " " ++ minor (timeToTimeOfDay (utctDayTime t))
     minor :: TimeOfDay -> String
     minor t = printf "%02d:%02d" (todHour t) (todMin t)
