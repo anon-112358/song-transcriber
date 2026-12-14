@@ -35,6 +35,17 @@ fileLimit = 1024 * 1024 * 20 -- 5 MiB of headroom
 -- todo: use ram folder on linux
 -- todo: check that every time I'm using or creating a folder, all folders above it are created too.
 
+-- utils
+
+getFileSizeFromPaths :: [FilePath] -> IO [(FilePath, Int)] -> IO [(FilePath, Int)]
+getFileSizeFromPaths ps acc
+    | null ps = acc
+    | otherwise = do
+        let p = head ps
+        s <- Directory.getFileSize p
+        let io = pure (p, fromIntegral s) :: IO (FilePath, Int)
+        (:) <$> io <*> acc
+
 -- insert wrangler.jsonc and ensure /midi/ is created
 
 setupFolder :: FilePath -> IO ()
@@ -165,11 +176,13 @@ uploadServer zipPath = do
         songData <- getSongs zipPath
         putStrLn ("Inserting songs at " ++ (staging </> "midi") ++ "...")
         let groupedFiles = createGroupedFiles staging (concatSongs songData)
-        let names = map (\(a, _, c) -> (a, c)) groupedFiles
-        let groups = map (\(a, b, _) -> (a, b)) groupedFiles
+            names = map (\(a, _, c) -> (a, c)) groupedFiles
+            groups = map (\(a, b, _) -> (a, b)) groupedFiles
         writeFiles groups
         writeNames staging names
-        makeIndex (staging </> "midi") (map (\(p, b) -> (p, fromIntegral (LBS.length b))) groups)
+        ls <- Directory.getDirectoryContents (staging </> "midi")
+        files <- getFileSizeFromPaths ls mempty
+        makeIndex (staging </> "midi") files
         putStrLn "Temporarily installing wrangler..."
         installWrangler staging
         putStrLn "Deploying server..."
