@@ -11,6 +11,7 @@ import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Builder qualified as B
 import Data.ByteString.Lazy qualified as LBS
 import Data.ByteString.Lazy.Char8 qualified as LBSC
+import Data.List (intercalate)
 import Data.Maybe (isNothing)
 import Data.Time (DayOfMonth, MonthOfYear, TimeOfDay (todHour, todMin), UTCTime (utctDayTime), Year, timeToTimeOfDay, toGregorian)
 import Data.Time.Clock (getCurrentTime, utctDay)
@@ -67,30 +68,50 @@ concatSongs = go 0 []
       where
         len = LBS.length bs
 
-getGroupedFiles :: FilePath -> [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
-getGroupedFiles path = makeAllFiles
+-- group files in memory
+
+createGroupedFiles :: FilePath -> [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString, [String])]
+createGroupedFiles path = makeAllFiles
   where
-    makeNewFile :: Builder -> [(FilePath, LBS.ByteString)] -> Builder -> LBS.ByteString
-    makeNewFile result toDo songNames | null toDo = toLazyByteString (songNames <> result)
-    makeNewFile totalPayload (x : newFiles) totalNames = makeNewFile newBs newFiles newName
+    makeNewFile :: Builder -> [(FilePath, LBS.ByteString)] -> Builder -> [String] -> (LBS.ByteString, [String])
+    makeNewFile output toDo songNames cleanNames | null toDo = (unwrap result, reverse cleanNames)
+      where
+        unwrap = toLazyByteString
+        result = songNames <> separator <> output
+        separator = B.word8 0
+    makeNewFile totalPayload (x : newFiles) totalNames cleanNames = makeNewFile newBs newFiles newName newCleanNames
       where
         (p, bytes) = x
-        -- 64 bit header (# of bytes of data), 128 byte song name (use LBS.takeWhile (/= 0) bs to decode), midi file data.
-        newBs = numBytes <> fileName <> newPayload <> totalPayload
+        -- 64 bit header (# of bytes of data), midi file data.
+        newBs = totalPayload <> numBytes <> newPayload
+        newName = totalNames <> B.lazyByteString fileName <> slashB
+        newCleanNames = cleanName : cleanNames
 
         numBytes = B.int64LE (LBS.length bytes)
-        slashB = B.lazyByteString (LBSC.pack "/")
-        newName = fileName <> slashB <> totalNames
-        fileName = B.lazyByteString (LBS.take 128 (LBSC.pack (takeFileName (dropExtension p)) <> LBS.repeat 0))
+        cleanName = takeFileName (dropExtension p)
+        fileName = LBSC.pack cleanName
         newPayload = B.lazyByteString bytes
-    makeNewFile _ _ _ = error ""
-    makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString)]
-    makeAllFiles l = zipWith (\f i -> (path </> "midi" </> ("batch" ++ show i <.> "bin"), makeNewFile mempty f mempty)) l [0 :: Int ..]
+        slashB = B.char8 '/'
+    makeNewFile _ _ _ _ = error ""
+    makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString, [String])]
+    makeAllFiles l = zipWith go l [0 :: Int ..]
+      where
+        go ungrouped i = (path </> "midi" </> ("batch" ++ show i <.> "bin"), bytes, names)
+          where
+            (bytes, names) = makeNewFile mempty ungrouped mempty []
 
 -- insert /midi/<unzipped contents of file.7z arg>
 
 writeFiles :: [(FilePath, LBSC.ByteString)] -> IO ()
 writeFiles = mapM_ (uncurry LBS.writeFile)
+
+-- insert name lookup header
+
+writeNames :: FilePath -> [(FilePath, [String])] -> IO ()
+writeNames path names = Prelude.writeFile (joinPath [path, "lookup.txt"]) content
+  where
+    content = unlines $ map encode names
+    encode (fp, ns) = (takeFileName fp ++ "/") ++ intercalate "/" ns
 
 -- insert index.html
 
@@ -143,9 +164,12 @@ uploadServer zipPath = do
         putStrLn "Extracting songs..."
         songData <- getSongs zipPath
         putStrLn ("Inserting songs at " ++ (staging </> "midi") ++ "...")
-        let groupedFiles = getGroupedFiles staging (concatSongs songData)
-        writeFiles groupedFiles
-        makeIndex (staging </> "midi") (map (\(p, b) -> (p, fromIntegral (LBS.length b))) groupedFiles)
+        let groupedFiles = createGroupedFiles staging (concatSongs songData)
+        let names = map (\(a, _, c) -> (a, c)) groupedFiles
+        let groups = map (\(a, b, _) -> (a, b)) groupedFiles
+        writeFiles groups
+        writeNames staging names
+        makeIndex (staging </> "midi") (map (\(p, b) -> (p, fromIntegral (LBS.length b))) groups)
         putStrLn "Temporarily installing wrangler..."
         installWrangler staging
         putStrLn "Deploying server..."
