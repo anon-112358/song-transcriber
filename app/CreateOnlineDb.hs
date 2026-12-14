@@ -16,7 +16,7 @@ import Data.Maybe (isNothing)
 import Data.Time (DayOfMonth, MonthOfYear, TimeOfDay (todHour, todMin), UTCTime (utctDayTime), Year, timeToTimeOfDay, toGregorian)
 import Data.Time.Clock (getCurrentTime, utctDay)
 import Embeds (indexHtmlA, indexHtmlB, indexHtmlElement, wranglerConfig)
-import GHC.Base (join)
+import GHC.Base (getTag, join)
 import GHC.IO.Handle (hSetBuffering)
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
 import System.Directory qualified as Directory
@@ -32,7 +32,7 @@ fileLimit = 1024 * 1024 * 20 -- 5 MiB of headroom
 
 -- todo: get file size limit from args
 -- todo: check that user has all required tools (npm, npx) in their PATH beforehand
--- todo: use ram folder on linux
+-- todo: use ram folder on linux if free_ram > archive * 2
 -- todo: check that every time I'm using or creating a folder, all folders above it are created too.
 
 -- utils
@@ -43,7 +43,7 @@ getFileSizeFromPaths root ps acc
     | otherwise = do
         let p = head ps
         s <- Directory.getFileSize (root </> p)
-        ((p, fromIntegral s) :) <$> acc
+        getFileSizeFromPaths root (tail ps) (((p, fromIntegral s) :) <$> acc)
 
 -- insert wrangler.jsonc and ensure /midi/ is created
 
@@ -182,7 +182,7 @@ uploadServer zipPath = do
         writeNames staging names
         ls <- Directory.getDirectoryContents contentDir
         files <- getFileSizeFromPaths contentDir ls mempty
-        makeIndex (staging </> "midi") files
+        makeIndex contentDir files
         putStrLn "Temporarily installing wrangler..."
         installWrangler staging
         putStrLn "Deploying server..."
