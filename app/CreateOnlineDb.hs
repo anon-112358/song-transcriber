@@ -37,14 +37,13 @@ fileLimit = 1024 * 1024 * 20 -- 5 MiB of headroom
 
 -- utils
 
-getFileSizeFromPaths :: [FilePath] -> IO [(FilePath, Int)] -> IO [(FilePath, Int)]
-getFileSizeFromPaths ps acc
+getFileSizeFromPaths :: FilePath -> [FilePath] -> IO [(FilePath, Int)] -> IO [(FilePath, Int)]
+getFileSizeFromPaths root ps acc
     | null ps = acc
     | otherwise = do
         let p = head ps
-        s <- Directory.getFileSize p
-        let io = pure (p, fromIntegral s) :: IO (FilePath, Int)
-        (:) <$> io <*> acc
+        s <- Directory.getFileSize (root </> p)
+        ((p, fromIntegral s) :) <$> acc
 
 -- insert wrangler.jsonc and ensure /midi/ is created
 
@@ -168,20 +167,21 @@ uploadServer :: FilePath -> IO ()
 uploadServer zipPath = do
     tmp <- getTemporaryDirectory
     System.IO.Temp.withTempDirectory tmp "wrangler-midi-server-staging" $ \staging -> do
-        Directory.createDirectoryIfMissing True (staging </> "midi")
+        let contentDir = staging </> "midi"
+        Directory.createDirectoryIfMissing True contentDir
         hSetBuffering System.IO.stdout LineBuffering
         putStrLn ("Temporary directory being used for staging server: " ++ staging)
         setupFolder staging
         putStrLn "Extracting songs..."
         songData <- getSongs zipPath
-        putStrLn ("Inserting songs at " ++ (staging </> "midi") ++ "...")
+        putStrLn ("Inserting songs at " ++ contentDir ++ "...")
         let groupedFiles = createGroupedFiles staging (concatSongs songData)
             names = map (\(a, _, c) -> (a, c)) groupedFiles
             groups = map (\(a, b, _) -> (a, b)) groupedFiles
         writeFiles groups
         writeNames staging names
-        ls <- Directory.getDirectoryContents (staging </> "midi")
-        files <- getFileSizeFromPaths ls mempty
+        ls <- Directory.getDirectoryContents contentDir
+        files <- getFileSizeFromPaths contentDir ls mempty
         makeIndex (staging </> "midi") files
         putStrLn "Temporarily installing wrangler..."
         installWrangler staging
