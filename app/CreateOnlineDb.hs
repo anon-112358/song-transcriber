@@ -108,7 +108,7 @@ writeFiles = mapM_ (uncurry LBS.writeFile)
 -- insert name lookup header
 
 writeNames :: FilePath -> [(FilePath, [String])] -> IO ()
-writeNames path names = Prelude.writeFile (joinPath [path, "lookup.txt"]) content
+writeNames path names = Prelude.writeFile (joinPath [path, "midi", "lookup.txt"]) content
   where
     content = unlines $ map encode names
     encode (fp, ns) = (takeFileName fp ++ "/") ++ intercalate "/" ns
