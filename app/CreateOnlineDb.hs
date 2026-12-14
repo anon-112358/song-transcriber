@@ -16,14 +16,12 @@ import Data.Maybe (isNothing)
 import Data.Time (DayOfMonth, MonthOfYear, TimeOfDay (todHour, todMin), UTCTime (utctDayTime), Year, timeToTimeOfDay, toGregorian)
 import Data.Time.Clock (getCurrentTime, utctDay)
 import Embeds (indexHtmlA, indexHtmlB, indexHtmlElement, wranglerConfig)
-import GHC.Base (getTag, join)
-import GHC.IO.Handle (hSetBuffering)
+import GHC.Base (join)
 import System.Directory (getTemporaryDirectory, withCurrentDirectory)
 import System.Directory qualified as Directory
 import System.Environment (lookupEnv)
 import System.FilePath (dropExtension, joinPath, takeFileName, (<.>), (</>))
-import System.IO (BufferMode (..), stdout)
-import System.IO.Temp (withTempDirectory)
+import System.IO.Temp (withSystemTempDirectory, withTempDirectory)
 import System.Process (callProcess)
 import Text.Printf (printf)
 
@@ -165,22 +163,19 @@ finalPrint = putStrLn "Done!"
 
 uploadServer :: FilePath -> IO ()
 uploadServer zipPath = do
-    tmp <- getTemporaryDirectory
-    System.IO.Temp.withTempDirectory tmp "wrangler-midi-server-staging" $ \staging -> do
+    System.IO.Temp.withSystemTempDirectory "wrangler-midi-server-staging" $ \staging -> do
         let contentDir = staging </> "midi"
         Directory.createDirectoryIfMissing True contentDir
-        hSetBuffering System.IO.stdout LineBuffering
         putStrLn ("Temporary directory being used for staging server: " ++ staging)
         setupFolder staging
         putStrLn "Extracting songs..."
         songData <- getSongs zipPath
         putStrLn ("Inserting songs at " ++ contentDir ++ "...")
         let groupedFiles = createGroupedFiles staging (concatSongs songData)
-            names = map (\(a, _, c) -> (a, c)) groupedFiles
-            groups = map (\(a, b, _) -> (a, b)) groupedFiles
-        writeFiles groups
-        writeNames staging names
-        ls <- Directory.getDirectoryContents contentDir
+            (ps, bss, nss) = unzip3 groupedFiles
+        writeFiles (zip ps bss)
+        writeNames staging (zip ps nss)
+        ls <- Directory.listDirectory contentDir
         files <- getFileSizeFromPaths contentDir ls mempty
         makeIndex contentDir files
         putStrLn "Temporarily installing wrangler..."
