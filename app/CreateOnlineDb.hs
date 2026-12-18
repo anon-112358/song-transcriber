@@ -101,7 +101,7 @@ createGroupedFiles path = makeAllFiles
     makeAllFiles :: [[(FilePath, LBS.ByteString)]] -> [(FilePath, LBS.ByteString, [String])]
     makeAllFiles l = zipWith go l [0 :: Int ..]
       where
-        go ungrouped i = (path </> "midi" </> ("batch" ++ show i <.> "bin"), bytes, names)
+        go ungrouped i = (path </> "midi" </> printf "batch%04d.bin" i, bytes, names)
           where
             (bytes, names) = makeNewFile mempty ungrouped mempty []
 
@@ -153,7 +153,7 @@ loginAndDeploy path = do
 
 -- print server URL
 
--- todo finish
+-- todo finish (maybe catpture stdout from wrangler deploy and pattern match URLs and get the last one)
 finalPrint :: IO ()
 finalPrint = putStrLn "Done!"
 
