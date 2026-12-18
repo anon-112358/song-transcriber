@@ -143,9 +143,8 @@ installWrangler path = do
 
 -- npx wrangler login && deploy
 
-loginAndDeploy :: FilePath -> IO ()
-loginAndDeploy path = do
-    apiToken <- lookupEnv "CLOUDFLARE_API_TOKEN"
+loginAndDeploy :: FilePath -> Maybe String -> IO ()
+loginAndDeploy path apiToken = do
     withCurrentDirectory path $ do
         when (isNothing apiToken) $
             callProcess "npx" ["wrangler", "login"]
@@ -162,6 +161,8 @@ finalPrint = putStrLn "Done!"
 uploadServer :: FilePath -> IO ()
 uploadServer zipPath = do
     System.IO.Temp.withSystemTempDirectory "wrangler-midi-server-staging" $ \staging -> do
+        apiToken <- lookupEnv "CLOUDFLARE_API_TOKEN"
+        putStr (if isNothing apiToken then "Warning: no CF API token found." else "")
         let contentDir = staging </> "midi"
         Directory.createDirectoryIfMissing True contentDir
         putStrLn ("Temporary directory being used for staging server: " ++ staging)
@@ -179,5 +180,5 @@ uploadServer zipPath = do
         putStrLn "Temporarily installing wrangler..."
         installWrangler staging
         putStrLn "Deploying server..."
-        loginAndDeploy staging
+        loginAndDeploy staging apiToken
         finalPrint
