@@ -1,0 +1,9 @@
+import: cabal.project
+
+optimization: 2
+
+package *
+  split-sections: True
+
+package song-transposer
+  flags: +release

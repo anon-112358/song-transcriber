@@ -7,10 +7,9 @@ import Data.ByteString.Builder (Builder, toLazyByteString)
 import Data.ByteString.Builder qualified as B
 import Data.ByteString.Lazy qualified as LBS
 import Data.ByteString.Lazy.Char8 qualified as LBSC
-import Data.Functor ((<&>))
 import Data.IORef (modifyIORef', newIORef)
 import Data.List (intercalate, isInfixOf)
-import Data.Maybe (isNothing)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Time (DayOfMonth, MonthOfYear, TimeOfDay (todHour, todMin), UTCTime (utctDayTime), Year, timeToTimeOfDay, toGregorian)
 import Data.Time.Clock (getCurrentTime, utctDay)
 import Embeds (indexHtmlA, indexHtmlB, indexHtmlElement, wranglerConfig)
@@ -22,7 +21,7 @@ import System.Directory qualified as Directory
 import System.Environment (lookupEnv)
 import System.FilePath (dropExtension, joinPath, takeFileName, (</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Process (CreateProcess (std_out), StdStream (CreatePipe), callProcess, createProcess, proc, readProcess)
+import System.Process (callProcess, readProcess)
 import Text.Printf (printf)
 
 fileLimit :: Int
@@ -151,18 +150,12 @@ loginAndDeploy path apiToken = do
       callProcess "npx" ["wrangler", "login"]
     out <- deployProj
     result <- getUrl out
-    maybe deployProj pure result
+    pure (fromMaybe out result)
  where
   getUrl :: String -> IO (Maybe String)
   getUrl = pure . findUrl . filter (isInfixOf "http") . lines
   deployProj = readProcess "npx" ["wrangler", "deploy"] []
   findUrl links = if not (null links) then Just (last links) else Nothing
-
--- print server URL
-
--- todo finish (maybe catpture stdout from wrangler deploy and pattern match URLs and get the last one)
-finalPrint :: IO ()
-finalPrint = putStrLn "Done!"
 
 -- orchestration
 
@@ -189,4 +182,5 @@ uploadServer zipPath = do
     installWrangler staging
     putStrLn "Deploying server..."
     link <- loginAndDeploy staging apiToken
-    finalPrint
+    putStrLn "Server deployed at URL:"
+    putStrLn link
